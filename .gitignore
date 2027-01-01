@@ -90,3 +90,9 @@ srtm_dem_30m.tif
 ESA_WorldCover_10m_2*
 collection/
 data/
+
+# CatBoost training run artifacts (auto-generated on every model.fit())
+catboost_info/
+
+# Claude Code session state (not part of the project)
+.claude/

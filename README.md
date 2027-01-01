@@ -146,9 +146,12 @@ The frontend will be available at `http://localhost:5174`
 
 ### Example Request
 
+`/predict` requires an `X-API-Key` header (see `backend/.env.example`) and is rate-limited per client IP.
+
 ```bash
 curl -X POST "http://localhost:8000/predict" \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: your-api-key" \
   -d '{
     "lat": 23.8103,
     "lon": 90.4125,
@@ -275,6 +278,37 @@ Contributions are welcome.
 ## 📝 License
 
 This project is licensed under the MIT License. See `LICENSE`.
+
+## 📐 Known Limitations & Audit Notes
+
+This project has been through a deliberate modernization audit. Worth
+reading before relying on it or discussing it in an interview:
+
+- [`docs/ML_MODEL_AUDIT.md`](docs/ML_MODEL_AUDIT.md) — the *original* deployed
+  CatBoost model's training notebook/dataset no longer existed. A black-box
+  behavioral audit found that model leaned heavily on static geography
+  (lat/lon/elevation, ~50% of feature importance) rather than precipitation
+  (~11% combined), with some features showing non-monotonic or
+  counter-intuitive relationships. Checked against a from-scratch validation
+  set of 34 real, documented Bangladesh flood/non-flood events (real
+  rainfall, discharge and elevation data fetched live from Open-Meteo), it
+  scored **ROC-AUC 0.25 — worse than random**.
+- [`docs/ML_MODEL_REBUILD.md`](docs/ML_MODEL_REBUILD.md) — the model was then
+  **rebuilt from scratch** on 196 real rows built from 9 documented Bangladesh
+  flood events (1998–2024) plus matched dry-season negatives, deliberately
+  designed so every district appears in both classes (breaking the geography
+  shortcut) with a strict district-level train/test split. Result: **ROC-AUC
+  0.98–0.99** on two independent held-out test sets, confirmed stable via
+  5-fold cross-validation (std 0.005) — with feature importance now genuinely
+  rainfall-driven instead of geography-driven. This model is now live
+  (`backend/models/catboost_multi.cbm`); the original is kept alongside it
+  for reference. The rebuild doc is explicit about its remaining limitation:
+  the dataset under-represents "heavy rain that didn't flood," the genuinely
+  hard case for a production flood model.
+- [`docs/BACKEND_AUDIT.md`](docs/BACKEND_AUDIT.md) — security/config issues
+  found and fixed (CORS+credentials misconfiguration, debug-mode error
+  leaks, no auth/rate-limiting, ephemeral SQLite in production) plus a
+  real `risk_level`/`is_flood_predicted` consistency bug.
 
 ## 🔐 Security
 
