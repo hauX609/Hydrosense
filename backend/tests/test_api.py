@@ -51,6 +51,16 @@ def test_predict_rejects_out_of_range_latitude(client, auth_headers):
     assert response.status_code == 422
 
 
+def test_predict_rejects_coordinates_outside_bangladesh(client, auth_headers):
+    """Regression test for docs/ML_MODEL_AUDIT.md's edge-case finding: the
+    model previously returned a confident-looking probability for lat=0,
+    lon=0 (the middle of the ocean, nowhere near Bangladesh) instead of an
+    error. A globally-valid lat/lon that's outside Bangladesh must now be
+    rejected, not just a globally-invalid one."""
+    response = client.post("/predict", json={**SAMPLE, "lat": 0.0, "lon": 0.0}, headers=auth_headers)
+    assert response.status_code == 422
+
+
 def test_predict_rejects_negative_precipitation(client, auth_headers):
     response = client.post("/predict", json={**SAMPLE, "precip_7d": -10.0}, headers=auth_headers)
     assert response.status_code == 422

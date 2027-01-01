@@ -66,10 +66,12 @@ should be written up as a known limitation, not silently shipped.
 
 ## Edge cases
 
-- No input validation: lat=0, lat=90, lon=-180 (none inside Bangladesh, one
+- ~~No input validation: lat=0, lat=90, lon=-180 (none inside Bangladesh, one
   literally mid-ocean) all return a confident-looking probability instead of
-  an error. `predictor.py` / `PredictionRequest` has no geographic bounds
-  check.
+  an error.~~ **Fixed**: `PredictionRequest.lat`/`lon` are now constrained to
+  Bangladesh's bounding box (20.0-27.0°N, 87.5-93.0°E) in `models.py`, so
+  these now return `422` instead of a prediction. See
+  `test_predict_rejects_coordinates_outside_bangladesh` in `test_api.py`.
 - `NaN` input silently becomes `0.0` via `fillna(0.0)` in `predictor.py`. If
   the live weather API fails and returns a missing precipitation value, the
   app will silently substitute 0 and still return a normal-looking
@@ -198,6 +200,6 @@ the naive baseline) is the load-bearing finding, not the third decimal place.
 ## Recommended next steps
 
 1. ~~Fix the threshold inconsistency (`risk_level` vs `is_flood_predicted`)~~ — **done**, see `docs/BACKEND_AUDIT.md`.
-2. ~~Add geographic bounds validation and surface upstream-data failures instead of silently defaulting to 0~~ — bounds validation still open; weather-service error handling fixed, see `docs/BACKEND_AUDIT.md`.
+2. ~~Add geographic bounds validation and surface upstream-data failures instead of silently defaulting to 0~~ — **done**, see `docs/BACKEND_AUDIT.md`.
 3. **State this real-world validation result plainly wherever the project is presented** (README, resume talking points, interview answers) — "I built a model, audited it, and measured that it performs worse than random on real historical events, here's exactly why and what I'd do differently" is a materially stronger story for an ML role than a silently-shipped model with no evaluation at all.
 4. If this project is revisited for a real rebuild: the fix is not more tuning of the current model — it's retraining with the geography features downweighted/removed or interacted properly with the temporal/weather features, on a larger and more rigorously sampled real-event dataset than the 34 used here, ideally with real (not placeholder) land cover.

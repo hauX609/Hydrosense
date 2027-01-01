@@ -4,7 +4,7 @@ Configuration settings for the FastAPI backend
 from pathlib import Path
 from typing import List, Union
 from pydantic import field_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -59,9 +59,7 @@ class Settings(BaseSettings):
     MEDIUM_RISK_THRESHOLD: float = 0.6
     HIGH_RISK_THRESHOLD: float = 0.6
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 
 
 # Global settings instance
