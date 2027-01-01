@@ -2,13 +2,18 @@
 FastAPI main application
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, status, Depends
+from fastapi import FastAPI, HTTPException, status, Depends, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from datetime import datetime
+from typing import List
 import logging
 
+from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler
+
 from .config import settings
+from .security import limiter, verify_api_key
 from .models import (
     PredictionRequest,
     PredictionResponse,
@@ -16,10 +21,10 @@ from .models import (
     BatchPredictionResponse,
     ModelInfoResponse,
     HealthResponse,
-    ErrorResponse
+    PredictionHistoryItem,
 )
 from .predictor import predictor
-from app.weather import weather_service
+from .weather import weather_service, WeatherServiceError
 from sqlalchemy.orm import Session
 from .database import SessionLocal, engine, Base
 from . import db_models
@@ -48,14 +53,19 @@ async def lifespan(app: FastAPI):
     """Lifecycle manager for the FastAPI app"""
     # Startup
     logger.info("Starting up Bangladesh Flood Prediction API...")
+    if not settings.API_KEY:
+        logger.warning(
+            "API_KEY is not set - /predict, /predict/batch, /history and "
+            "/weather/* will reject every request until it is configured."
+        )
     success = predictor.load_model()
     if success:
-        logger.info("✓ Model loaded successfully")
+        logger.info("Model loaded successfully")
     else:
-        logger.error("✗ Failed to load model")
-    
+        logger.error("Failed to load model")
+
     yield
-    
+
     # Shutdown
     logger.info("Shutting down Bangladesh Flood Prediction API...")
 
@@ -68,6 +78,10 @@ app = FastAPI(
     redoc_url="/redoc",
     lifespan=lifespan
 )
+
+# Rate limiting (per client IP) - see app/security.py
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Add CORS middleware
 app.add_middleware(
@@ -108,90 +122,102 @@ async def get_model_info():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Model not loaded"
         )
-    
+
     info = predictor.get_model_info()
     return ModelInfoResponse(**info)
 
 
-@app.post("/predict", response_model=PredictionResponse, tags=["Prediction"])
-async def predict_flood(request: PredictionRequest, db: Session = Depends(get_db)):
+@app.post(
+    "/predict",
+    response_model=PredictionResponse,
+    tags=["Prediction"],
+    dependencies=[Depends(verify_api_key)],
+)
+@limiter.limit("20/minute")
+async def predict_flood(
+    request: Request, payload: PredictionRequest, db: Session = Depends(get_db)
+):
     """
     Predict flood risk for a single location
-    
+
     Returns flood probability, risk level, and confidence score.
     """
-    try:
-        if not predictor.model_loaded:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Model not loaded. Please check server logs."
-            )
-        
-        prediction = predictor.predict(request)
-        logger.info(f"Prediction made: probability={prediction.flood_probability:.3f}, risk={prediction.risk_level}")
-        
-        # Save to database
-        try:
-            db_prediction = db_models.Prediction(
-                location=f"{request.lat:.4f}, {request.lon:.4f}",
-                lat=request.lat,
-                lon=request.lon,
-                risk_level=prediction.risk_level,
-                flood_probability=prediction.flood_probability,
-                input_data=json.dumps(request.model_dump())
-            )
-            db.add(db_prediction)
-            db.commit()
-            db.refresh(db_prediction)
-        except Exception as e:
-            logger.error(f"Failed to save prediction to DB: {e}")
-            # Don't fail the request if DB save fails
-            
-        return prediction
-        
-    except Exception as e:
-        logger.error(f"Prediction error: {str(e)}")
+    if not predictor.model_loaded:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Prediction failed: {str(e)}"
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model not loaded. Please check server logs."
         )
 
+    try:
+        prediction = predictor.predict(payload)
+    except Exception:
+        logger.exception("Prediction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Prediction failed. Please check your input and try again.",
+        )
 
-@app.post("/predict/batch", response_model=BatchPredictionResponse, tags=["Prediction"])
-async def predict_flood_batch(request: BatchPredictionRequest):
+    logger.info(
+        f"Prediction made: probability={prediction.flood_probability:.3f}, risk={prediction.risk_level}"
+    )
+
+    # Save to database - a failure here must not fail the prediction itself.
+    try:
+        db_prediction = db_models.Prediction(
+            location=f"{payload.lat:.4f}, {payload.lon:.4f}",
+            lat=payload.lat,
+            lon=payload.lon,
+            risk_level=prediction.risk_level,
+            flood_probability=prediction.flood_probability,
+            input_data=json.dumps(payload.model_dump())
+        )
+        db.add(db_prediction)
+        db.commit()
+    except Exception as e:
+        logger.error(f"Failed to save prediction to DB: {e}")
+
+    return prediction
+
+
+@app.post(
+    "/predict/batch",
+    response_model=BatchPredictionResponse,
+    tags=["Prediction"],
+    dependencies=[Depends(verify_api_key)],
+)
+@limiter.limit("5/minute")
+async def predict_flood_batch(request: Request, payload: BatchPredictionRequest):
     """
     Predict flood risk for multiple locations
-    
+
     Accepts up to 1000 prediction requests in a single batch.
     Returns predictions with summary statistics.
     """
-    try:
-        if not predictor.model_loaded:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Model not loaded. Please check server logs."
-            )
-        
-        predictions = predictor.predict_batch(request.predictions)
-        
-        # Calculate summary statistics
-        total_count = len(predictions)
-        high_risk_count = sum(1 for p in predictions if p.risk_level == "High")
-        
-        logger.info(f"Batch prediction made: {total_count} locations, {high_risk_count} high-risk")
-        
-        return BatchPredictionResponse(
-            predictions=predictions,
-            total_count=total_count,
-            high_risk_count=high_risk_count
+    if not predictor.model_loaded:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model not loaded. Please check server logs."
         )
-        
-    except Exception as e:
-        logger.error(f"Batch prediction error: {str(e)}")
+
+    try:
+        predictions = predictor.predict_batch(payload.predictions)
+    except Exception:
+        logger.exception("Batch prediction failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Batch prediction failed: {str(e)}"
+            detail="Batch prediction failed. Please check your input and try again.",
         )
+
+    total_count = len(predictions)
+    high_risk_count = sum(1 for p in predictions if p.risk_level == "High")
+
+    logger.info(f"Batch prediction made: {total_count} locations, {high_risk_count} high-risk")
+
+    return BatchPredictionResponse(
+        predictions=predictions,
+        total_count=total_count,
+        high_risk_count=high_risk_count
+    )
 
 
 @app.exception_handler(HTTPException)
@@ -221,27 +247,45 @@ async def general_exception_handler(request, exc):
     )
 
 
-@app.get("/weather/live")
-async def get_live_weather(lat: float, lon: float):
+@app.get("/weather/live", dependencies=[Depends(verify_api_key)])
+@limiter.limit("30/minute")
+async def get_live_weather(request: Request, lat: float, lon: float):
     """Get live weather data for auto-filling the form"""
     try:
         return await weather_service.get_live_weather(lat, lon)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except WeatherServiceError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
 
-@app.get("/weather/history")
-async def get_historical_weather(lat: float, lon: float):
+
+@app.get("/weather/history", dependencies=[Depends(verify_api_key)])
+@limiter.limit("30/minute")
+async def get_historical_weather(request: Request, lat: float, lon: float):
     """Get historical weather trends"""
     try:
         return await weather_service.get_historical_weather(lat, lon)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except WeatherServiceError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
 
-@app.get("/history", tags=["History"])
-async def get_prediction_history(limit: int = 50, db: Session = Depends(get_db)):
+
+@app.get(
+    "/history",
+    tags=["History"],
+    response_model=List[PredictionHistoryItem],
+    dependencies=[Depends(verify_api_key)],
+)
+@limiter.limit("30/minute")
+async def get_prediction_history(
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
     """Get recent prediction history"""
-    predictions = db.query(db_models.Prediction).order_by(db_models.Prediction.timestamp.desc()).limit(limit).all()
-    return predictions
+    return (
+        db.query(db_models.Prediction)
+        .order_by(db_models.Prediction.timestamp.desc())
+        .limit(limit)
+        .all()
+    )
 
 if __name__ == "__main__":
     import uvicorn

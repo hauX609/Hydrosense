@@ -95,10 +95,14 @@ class FloodPredictor:
         
         # Determine risk level
         risk_level = self._calculate_risk_level(flood_probability)
-        
-        # Binary prediction (threshold 0.5)
-        is_flood_predicted = flood_probability >= 0.5
-        
+
+        # Binary prediction derived from risk_level itself (anything above
+        # "Low" counts as a flood prediction), rather than an independent
+        # 0.5 cutoff. That independent cutoff used to fall inside the
+        # "Medium" band, so risk_level and is_flood_predicted could
+        # disagree with each other for the same prediction.
+        is_flood_predicted = risk_level != "Low"
+
         return PredictionResponse(
             flood_probability=flood_probability,
             risk_level=risk_level,
@@ -145,7 +149,7 @@ class FloodPredictor:
             flood_probability = float(prob[1])
             confidence = abs(flood_probability - 0.5) * 2
             risk_level = self._calculate_risk_level(flood_probability)
-            is_flood_predicted = flood_probability >= 0.5
+            is_flood_predicted = risk_level != "Low"
             
             responses.append(PredictionResponse(
                 flood_probability=flood_probability,

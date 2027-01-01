@@ -2,7 +2,7 @@
 Pydantic models for request/response validation
 """
 from typing import List, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import datetime
 
 
@@ -139,6 +139,24 @@ class HealthResponse(BaseModel):
                 "timestamp": "2025-11-26T00:00:00Z"
             }
         }
+
+
+class PredictionHistoryItem(BaseModel):
+    """One stored prediction, as returned by GET /history.
+
+    Deliberately omits the raw `input_data` JSON blob stored internally -
+    callers get the summary fields, not the full stored row.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    timestamp: datetime
+    location: str
+    lat: float
+    lon: float
+    risk_level: str
+    flood_probability: float
 
 
 class ErrorResponse(BaseModel):

@@ -7,7 +7,9 @@ FastAPI backend for serving flood predictions using a trained CatBoost machine l
 - 🚀 **Fast & Efficient**: Built with FastAPI for high performance
 - 🤖 **ML-Powered**: Uses CatBoost classifier for accurate flood predictions
 - 🔒 **Type-Safe**: Pydantic models for request/response validation
-- 🌐 **CORS-Enabled**: Ready for frontend integration
+- 🔑 **API-Key Protected**: `/predict`, `/predict/batch`, `/history`, and `/weather/*` require an `X-API-Key` header
+- ⏱️ **Rate-Limited**: Per-IP request limits on every data endpoint (see `app/security.py`)
+- 🌐 **CORS-Enabled**: Explicit origin allowlist for frontend integration
 - 📊 **Batch Predictions**: Support for multiple location predictions
 - 📝 **Auto-Documentation**: Interactive API docs with Swagger UI
 
@@ -41,10 +43,13 @@ FastAPI backend for serving flood predictions using a trained CatBoost machine l
    pip install -r requirements.txt
    ```
 
-4. **Configure environment** (optional):
+4. **Configure environment** (required - the API refuses every protected
+   request until `API_KEY` is set):
    ```bash
    cp .env.example .env
-   # Edit .env to customize settings
+   # Set API_KEY to your own value, e.g.:
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   # Edit .env to customize other settings
    ```
 
 ### Running the Server
@@ -82,9 +87,12 @@ GET /model/info
 Returns model metadata and required features.
 
 ### Single Prediction
+Requires an `X-API-Key` header matching the server's `API_KEY`. Rate-limited
+to 20 requests/minute per client IP.
 ```http
 POST /predict
 Content-Type: application/json
+X-API-Key: your-api-key
 
 {
   "lat": 23.8103,
@@ -114,9 +122,11 @@ Content-Type: application/json
 ```
 
 ### Batch Prediction
+Requires an `X-API-Key` header. Rate-limited to 5 requests/minute per client IP.
 ```http
 POST /predict/batch
 Content-Type: application/json
+X-API-Key: your-api-key
 
 {
   "predictions": [
@@ -182,6 +192,7 @@ const response = await fetch('http://localhost:8000/predict', {
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
+    'X-API-Key': import.meta.env.VITE_API_KEY,
   },
   body: JSON.stringify({
     lat: 23.8103,
@@ -213,11 +224,30 @@ backend/
 │   ├── main.py              # FastAPI application
 │   ├── models.py            # Pydantic models
 │   ├── predictor.py         # ML model logic
+│   ├── security.py          # API-key auth + rate limiting
+│   ├── weather.py           # Open-Meteo weather/elevation client
 │   └── config.py            # Configuration
+├── audit/
+│   ├── audit_catboost.py             # Black-box model audit script (see docs/ML_MODEL_AUDIT.md)
+│   ├── build_real_validation_set.py  # Fetches real flood-event features from Open-Meteo
+│   ├── evaluate_real_events.py       # Scores the shipped model against that real-event set
+│   ├── real_events_dataset.json      # The 34-event dataset (18 flood, 16 non-flood)
+│   ├── real_events_results.csv       # Per-event predictions + scores
+│   ├── build_training_dataset.py     # Builds a larger real dataset to train a replacement model
+│   ├── training_dataset.json         # 196 rows, district-split train/test (see docs/ML_MODEL_REBUILD.md)
+│   ├── train_new_model.py            # Trains + evaluates the replacement model
+│   ├── catboost_v2.cbm               # The rebuilt model (candidate, see docs/ML_MODEL_REBUILD.md)
+│   ├── compare_models.py             # Old vs new, side by side, on both test sets
+│   └── cross_validate.py             # 5-fold robustness check across all districts
+├── tests/                   # pytest suite (run: python -m pytest)
+│   ├── conftest.py
+│   ├── test_predictor.py
+│   └── test_api.py
 ├── models/
 │   ├── catboost_multi.cbm   # Trained model
 │   └── model_meta.json      # Model metadata
 ├── requirements.txt         # Dependencies
+├── pytest.ini               # pytest config (adds backend/ to sys.path)
 ├── .env.example            # Environment template
 └── README.md               # This file
 ```
@@ -272,7 +302,8 @@ The backend can be deployed to:
 
 ### Running Tests
 ```bash
-pytest tests/
+cd backend
+python -m pytest
 ```
 
 ### Code Formatting
