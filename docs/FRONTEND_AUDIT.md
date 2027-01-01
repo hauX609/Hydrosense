@@ -178,7 +178,24 @@ Decided (your call): finish `SavedLocations`, and extend `ComparisonTool` with r
 - Writing the `api.test.ts` tests caught a real bug in the same pass: `handleResponse`'s original fallback logic called `response.json()` then, on failure, `response.text()` on the *same* `Response` object - a body can only be read once, so the fallback silently threw and was swallowed, meaning the plain-text rate-limiter message (and any other non-JSON error body) never actually reached the UI. Fixed by reading the body as text once and parsing that, rather than trying two separate body reads.
 - `ci.yml`'s frontend job (renamed `frontend-build` → `frontend-test`) now runs `npm test` before `npm run build`.
 
+**Further bundle-size reduction** (route/component-level code splitting):
+- Checked the original assumption first: `Dashboard`/`Analytics` aren't the
+  only place `recharts` is used - `HistoricalChart` on the home page
+  (`PredictionForm`) renders it unconditionally, so naively lazy-loading only
+  the `/dashboard` route wouldn't actually defer `recharts` out of the
+  default page's load. Split both the routes *and* `HistoricalChart`/
+  `MapSelector` as components:
+  - `Dashboard`, `Analytics`, `SafetyTips` routes lazy-loaded via
+    `React.lazy` in `App.tsx`, wrapped in one `<Suspense>` around `<Routes>`.
+  - `MapSelector` (behind the "Show Map" toggle - most visits never open it)
+    and `HistoricalChart` (always visible, but not needed for the form to
+    become interactive) lazy-loaded as components in `PredictionForm`.
+- **Result**: main chunk went from 786KB/239KB gzip to **254KB/81KB gzip**
+  (~66% reduction in the critical-path bundle). `MapSelector`
+  (leaflet, 154KB/45KB gzip) and the recharts chunk (344KB/103KB gzip,
+  shared by `HistoricalChart` and `Dashboard`) now load asynchronously
+  instead of blocking initial page load.
+
 ## Still open (not addressed here)
 
-- The remaining ~786KB (239KB gzip) main chunk could be reduced further with route-level lazy-loading (`Dashboard`/`Analytics` only need `recharts` when visited, `MapSelector`'s `react-leaflet`/`leaflet` only when the map is toggled open).
 - Test coverage is intentionally narrow (pure logic + one regression-prone component), not exhaustive component/integration coverage of `PredictionForm`, `ComparisonTool`, etc. - those would need mocking `fetch`/leaflet more heavily for comparatively less payoff.

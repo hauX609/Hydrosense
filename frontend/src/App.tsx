@@ -1,16 +1,23 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { useState } from 'react';
+import { useState, lazy, Suspense } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import Navigation from './components/Navigation';
-import Dashboard from './components/Dashboard';
-import Analytics from './components/Analytics';
-import SafetyTips from './components/SafetyTips';
 import PredictionForm from './components/PredictionForm';
 import ResultCard from './components/ResultCard';
 import LoadingSpinner from './components/LoadingSpinner';
 import { predictFlood, ApiError } from './services/api';
 import type { PredictionRequest, PredictionResponse, PredictionHistoryEntry, Alert } from './types';
 import './App.css';
+
+// Route-level code splitting: Dashboard/Analytics/SafetyTips pull in extra
+// component code (recharts chart configs, ComparisonTool, etc.) that most
+// visits to the default "/" page never need. Note: this does NOT defer
+// recharts itself out of the initial bundle - HistoricalChart on the home
+// page already uses it unconditionally - it only defers the route-specific
+// code around it. See docs/FRONTEND_AUDIT.md.
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Analytics = lazy(() => import('./components/Analytics'));
+const SafetyTips = lazy(() => import('./components/SafetyTips'));
 
 function PredictionPage() {
     const [result, setResult] = useState<PredictionResponse | null>(null);
@@ -130,12 +137,14 @@ function App() {
                 <div className="app">
                     <Navigation />
 
-                    <Routes>
-                        <Route path="/" element={<PredictionPage />} />
-                        <Route path="/dashboard" element={<Dashboard />} />
-                        <Route path="/analytics" element={<Analytics />} />
-                        <Route path="/safety" element={<SafetyTips />} />
-                    </Routes>
+                    <Suspense fallback={<LoadingSpinner />}>
+                        <Routes>
+                            <Route path="/" element={<PredictionPage />} />
+                            <Route path="/dashboard" element={<Dashboard />} />
+                            <Route path="/analytics" element={<Analytics />} />
+                            <Route path="/safety" element={<SafetyTips />} />
+                        </Routes>
+                    </Suspense>
                 </div>
             </Router>
         </ThemeProvider>

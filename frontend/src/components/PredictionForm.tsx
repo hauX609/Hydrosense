@@ -1,12 +1,18 @@
-import { useState, FormEvent, useEffect } from 'react';
+import { useState, FormEvent, useEffect, lazy, Suspense } from 'react';
 import { MapPin, Mountain, Cloud, Waves, Sparkles, Activity, Map as MapIcon, Save } from 'lucide-react';
 import type { PredictionRequest, SavedLocation } from '../types';
 import { getLiveWeather, ApiError } from '../services/api';
 import { getDayOfYear } from '../utils/date';
-import MapSelector from './MapSelector';
-import HistoricalChart from './HistoricalChart';
 import SavedLocations from './SavedLocations';
 import './PredictionForm.css';
+
+// MapSelector (react-leaflet/leaflet) is behind the "Show Map" toggle below
+// and most visits never open it, so it's worth keeping out of the initial
+// bundle entirely. HistoricalChart (recharts) is always visible but isn't
+// needed for the form to become interactive, so it's split out of the
+// critical path too. See docs/FRONTEND_AUDIT.md.
+const MapSelector = lazy(() => import('./MapSelector'));
+const HistoricalChart = lazy(() => import('./HistoricalChart'));
 
 interface PredictionFormProps {
     onSubmit: (data: PredictionRequest) => void;
@@ -172,11 +178,13 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                 </div>
 
                 {showMap && (
-                    <MapSelector
-                        lat={formData.lat}
-                        lon={formData.lon}
-                        onLocationSelect={handleLocationSelect}
-                    />
+                    <Suspense fallback={<div className="map-loading-placeholder">Loading map...</div>}>
+                        <MapSelector
+                            lat={formData.lat}
+                            lon={formData.lon}
+                            onLocationSelect={handleLocationSelect}
+                        />
+                    </Suspense>
                 )}
 
                 {/* Location Section */}
@@ -397,7 +405,9 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                 </button>
             </form>
 
-            <HistoricalChart lat={formData.lat} lon={formData.lon} onDateSelect={handleHistoricalDateSelect} />
+            <Suspense fallback={null}>
+                <HistoricalChart lat={formData.lat} lon={formData.lon} onDateSelect={handleHistoricalDateSelect} />
+            </Suspense>
         </div>
     );
 }

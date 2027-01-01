@@ -70,6 +70,16 @@
     font-size: 0.875rem;
 }
 
+.map-loading-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 300px;
+    color: var(--text-secondary);
+    background: var(--surface-light);
+    border-radius: var(--radius-md);
+}
+
 .save-location-row {
     display: flex;
     gap: var(--spacing-sm);
