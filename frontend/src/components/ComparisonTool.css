@@ -201,6 +201,32 @@
     color: var(--text-secondary);
 }
 
+.terrain-inputs,
+.precipitation-inputs {
+    margin-top: var(--spacing-md);
+}
+
+.terrain-inputs h4,
+.precipitation-inputs h4 {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+    margin: 0 0 var(--spacing-sm) 0;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.input-grid-small {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spacing-sm);
+}
+
+.comparison-notice {
+    text-align: center;
+    color: var(--risk-high);
+    margin-bottom: var(--spacing-md);
+}
+
 .empty-comparison {
     padding: var(--spacing-xl);
     border-radius: var(--radius-lg);

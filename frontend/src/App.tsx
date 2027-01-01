@@ -38,10 +38,14 @@ function PredictionPage() {
                 response: prediction,
             };
 
+            const MAX_HISTORY_ENTRIES = 200;
             const history = localStorage.getItem('prediction-history');
             const historyArray: PredictionHistoryEntry[] = history ? JSON.parse(history) : [];
             historyArray.push(historyEntry);
-            localStorage.setItem('prediction-history', JSON.stringify(historyArray));
+            localStorage.setItem(
+                'prediction-history',
+                JSON.stringify(historyArray.slice(-MAX_HISTORY_ENTRIES)),
+            );
 
             // Create alert if high risk
             if (prediction.risk_level === 'High' || prediction.risk_level === 'Medium') {
@@ -57,10 +61,14 @@ function PredictionPage() {
                     isRead: false,
                 };
 
+                const MAX_ALERTS = 200;
                 const alerts = localStorage.getItem('flood-alerts');
                 const alertsArray: Alert[] = alerts ? JSON.parse(alerts) : [];
                 alertsArray.unshift(alert);
-                localStorage.setItem('flood-alerts', JSON.stringify(alertsArray));
+                localStorage.setItem(
+                    'flood-alerts',
+                    JSON.stringify(alertsArray.slice(0, MAX_ALERTS)),
+                );
             }
         } catch (err) {
             if (err instanceof ApiError) {

@@ -1,9 +1,11 @@
 import { useState, FormEvent, useEffect } from 'react';
-import { MapPin, Mountain, Cloud, Waves, Sparkles, Activity, Map as MapIcon } from 'lucide-react';
-import axios from 'axios';
-import type { PredictionRequest } from '../types';
+import { MapPin, Mountain, Cloud, Waves, Sparkles, Activity, Map as MapIcon, Save } from 'lucide-react';
+import type { PredictionRequest, SavedLocation } from '../types';
+import { getLiveWeather, ApiError } from '../services/api';
+import { getDayOfYear } from '../utils/date';
 import MapSelector from './MapSelector';
 import HistoricalChart from './HistoricalChart';
+import SavedLocations from './SavedLocations';
 import './PredictionForm.css';
 
 interface PredictionFormProps {
@@ -14,20 +16,27 @@ interface PredictionFormProps {
 export default function PredictionForm({ onSubmit, isLoading }: PredictionFormProps) {
     const [showMap, setShowMap] = useState(false);
     const [isFetchingWeather, setIsFetchingWeather] = useState(false);
-    const [formData, setFormData] = useState<PredictionRequest>({
-        lat: 23.8103,
-        lon: 90.4125,
-        date: new Date().getDay(), // Approximate day of year
-        elevation: 10.5,
-        slope: 0.5,
-        landcover: 11,
-        precip_1d: 50.0,
-        precip_3d: 120.0,
-        precip_7d: 200.0,
-        precip_14d: 300.0,
-        dis_last: 1500.0,
-        dis_trend_3: 100.0,
-        dayofyear: new Date().getDay(),
+    const [weatherError, setWeatherError] = useState<string | null>(null);
+    const [nickname, setNickname] = useState('');
+    // Bumped to force SavedLocations to re-read localStorage after a save.
+    const [locationsVersion, setLocationsVersion] = useState(0);
+    const [formData, setFormData] = useState<PredictionRequest>(() => {
+        const dayOfYear = getDayOfYear();
+        return {
+            lat: 23.8103,
+            lon: 90.4125,
+            date: dayOfYear,
+            elevation: 10.5,
+            slope: 0.5,
+            landcover: 11,
+            precip_1d: 50.0,
+            precip_3d: 120.0,
+            precip_7d: 200.0,
+            precip_14d: 300.0,
+            dis_last: 1500.0,
+            dis_trend_3: 100.0,
+            dayofyear: dayOfYear,
+        };
     });
 
     // Load saved data on mount
@@ -59,12 +68,28 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
         setFormData(prev => ({ ...prev, lat, lon }));
     };
 
+    const handleSaveLocation = () => {
+        const saved = localStorage.getItem('saved-locations');
+        const locations: SavedLocation[] = saved ? JSON.parse(saved) : [];
+
+        locations.push({
+            id: Date.now().toString(),
+            nickname: nickname.trim() || `Location ${locations.length + 1}`,
+            lat: formData.lat,
+            lon: formData.lon,
+            addedAt: new Date().toISOString(),
+        });
+
+        localStorage.setItem('saved-locations', JSON.stringify(locations));
+        setNickname('');
+        setLocationsVersion(v => v + 1);
+    };
+
     const fetchLiveData = async () => {
         setIsFetchingWeather(true);
+        setWeatherError(null);
         try {
-            const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-            const response = await axios.get(`${API_URL}/weather/live?lat=${formData.lat}&lon=${formData.lon}`);
-            const data = response.data;
+            const data = await getLiveWeather(formData.lat, formData.lon);
 
             setFormData(prev => ({
                 ...prev,
@@ -81,7 +106,11 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
             }));
         } catch (error) {
             console.error("Failed to fetch live weather data:", error);
-            alert("Failed to fetch live weather data. Please try again.");
+            setWeatherError(
+                error instanceof ApiError
+                    ? `Failed to fetch live weather data: ${error.message}`
+                    : 'Failed to fetch live weather data. Please try again.'
+            );
         } finally {
             setIsFetchingWeather(false);
         }
@@ -89,12 +118,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
 
     // Handler for date selection from HistoricalChart
     const handleHistoricalDateSelect = (entry: { date: string; precipitation: number; temperature: number }) => {
-        // Convert ISO date to day of year
-        const dateObj = new Date(entry.date);
-        const start = new Date(dateObj.getFullYear(), 0, 0);
-        const diff = dateObj.getTime() - start.getTime();
-        const oneDay = 1000 * 60 * 60 * 24;
-        const dayOfYear = Math.floor(diff / oneDay);
+        const dayOfYear = getDayOfYear(new Date(entry.date));
 
         setFormData(prev => ({
             ...prev,
@@ -171,6 +195,8 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.lat}
                                 onChange={handleChange}
                                 step="0.0001"
+                                min="-90"
+                                max="90"
                                 required
                             />
                         </div>
@@ -183,6 +209,8 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.lon}
                                 onChange={handleChange}
                                 step="0.0001"
+                                min="-180"
+                                max="180"
                                 required
                             />
                         </div>
@@ -202,6 +230,23 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                             </>
                         )}
                     </button>
+                    {weatherError && (
+                        <p className="field-error">{weatherError}</p>
+                    )}
+
+                    <div className="save-location-row">
+                        <input
+                            type="text"
+                            value={nickname}
+                            onChange={(e) => setNickname(e.target.value)}
+                            placeholder="Name this location (optional)"
+                        />
+                        <button type="button" onClick={handleSaveLocation} className="icon-btn">
+                            <Save size={16} />
+                            Save Location
+                        </button>
+                    </div>
+                    <SavedLocations key={locationsVersion} onLoadLocation={handleLocationSelect} />
                 </div>
 
                 {/* Terrain Section */}
@@ -232,6 +277,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.slope}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>
@@ -265,6 +311,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.precip_1d}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>
@@ -277,6 +324,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.precip_3d}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>
@@ -289,6 +337,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.precip_7d}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>
@@ -301,6 +350,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.precip_14d}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>
@@ -323,6 +373,7 @@ export default function PredictionForm({ onSubmit, isLoading }: PredictionFormPr
                                 value={formData.dis_last}
                                 onChange={handleChange}
                                 step="0.1"
+                                min="0"
                                 required
                             />
                         </div>

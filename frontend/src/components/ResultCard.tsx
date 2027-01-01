@@ -1,8 +1,13 @@
+import { lazy, Suspense } from 'react';
 import { CheckCircle, AlertTriangle, AlertCircle, TrendingUp } from 'lucide-react';
 import RiskGauge from './RiskGauge';
-import ExportPDF from './ExportPDF';
 import type { PredictionResponse, PredictionRequest } from '../types';
 import './ResultCard.css';
+
+// jsPDF (and its html2canvas dependency) is a meaningful chunk of bundle
+// size - load it only once a result actually exists, instead of on every
+// page load (see docs/FRONTEND_AUDIT.md #9).
+const ExportPDF = lazy(() => import('./ExportPDF'));
 
 interface ResultCardProps {
     result: PredictionResponse;
@@ -85,11 +90,13 @@ export default function ResultCard({ result, request }: ResultCardProps) {
                 </p>
             </div>
 
-            <ExportPDF
-                prediction={result}
-                request={request}
-                location={`${request.lat.toFixed(4)}, ${request.lon.toFixed(4)}`}
-            />
+            <Suspense fallback={null}>
+                <ExportPDF
+                    prediction={result}
+                    request={request}
+                    location={`${request.lat.toFixed(4)}, ${request.lon.toFixed(4)}`}
+                />
+            </Suspense>
         </div>
     );
 }

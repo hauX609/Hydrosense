@@ -36,6 +36,25 @@ export interface HealthResponse {
   timestamp: string;
 }
 
+export interface LiveWeatherResponse {
+  elevation: number;
+  precip_1d: number;
+  precip_3d: number;
+  precip_7d: number;
+  precip_14d: number;
+  // Not real per-location data - see docs/BACKEND_AUDIT.md #5.
+  slope: number;
+  landcover: number;
+  dis_last: number;
+  dis_trend_3: number;
+}
+
+export interface HistoricalWeatherResponse {
+  dates: string[];
+  precipitation: number[];
+  temperature: number[];
+}
+
 // New Types for Enhanced Features
 
 export interface Alert {
@@ -82,10 +101,15 @@ export interface ComparisonLocation {
   nickname: string;
   lat: number;
   lon: number;
+  elevation?: number;
+  slope?: number;
+  landcover?: number;
   precip_1d?: number;
   precip_3d?: number;
   precip_7d?: number;
   precip_14d?: number;
+  dis_last?: number;
+  dis_trend_3?: number;
   prediction?: PredictionResponse;
 }
 

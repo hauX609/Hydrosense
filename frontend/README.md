@@ -15,14 +15,17 @@ Beautiful, modern React + TypeScript frontend for AI-powered flood risk predicti
 
 ### Prerequisites
 
-- Node.js 16+ and npm
-- Backend API running on `http://localhost:8000`
+- Node.js 18+ and npm
+- Backend API running on `http://localhost:8000` with `API_KEY` configured (see `backend/.env.example`)
 
 ### Installation
 
 ```bash
 # Install dependencies
 npm install
+
+# Set VITE_API_KEY to match the backend's API_KEY (see .env.example)
+cp .env.example .env
 
 # Start development server
 npm run dev
@@ -35,13 +38,18 @@ The app will be available at `http://localhost:5174`
 ```
 src/
 ├── components/
-│   ├── Header.tsx           # App header with branding
-│   ├── PredictionForm.tsx   # Input form for all 13 features
+│   ├── PredictionForm.tsx   # Input form for all 13 features + saved locations
 │   ├── ResultCard.tsx       # Prediction results display
 │   ├── RiskGauge.tsx        # Animated SVG risk gauge
+│   ├── SavedLocations.tsx   # List/load/delete saved locations
+│   ├── ComparisonTool.tsx   # Compare flood risk across up to 3 locations
 │   └── LoadingSpinner.tsx   # Loading animation
 ├── services/
-│   └── api.ts               # Backend API integration
+│   └── api.ts               # All backend API calls (predictions + weather), auth headers, error parsing
+├── hooks/
+│   └── useDebouncedValue.ts # Debounce a fast-changing value (used by HistoricalChart)
+├── utils/
+│   └── date.ts               # getDayOfYear() - do not use Date.getDay() for this, it's day-of-week
 ├── types/
 │   └── index.ts             # TypeScript type definitions
 ├── App.tsx                  # Main application component
@@ -89,20 +97,30 @@ src/
 ## 🔌 API Integration
 
 The frontend connects to the FastAPI backend at `http://localhost:8000`.
+All calls go through `src/services/api.ts` - no component should call
+`fetch`/`axios` directly against the backend.
 
 ### Endpoints Used
 
-- `POST /predict` - Get flood prediction
+- `POST /predict` - Get flood prediction (requires `X-API-Key`)
+- `GET /weather/live` - Live weather/elevation auto-fill (requires `X-API-Key`)
+- `GET /weather/history` - 30-day weather trend (requires `X-API-Key`)
 - `GET /model/info` - Fetch model metadata
 - `GET /health` - Check backend status
 
-### Changing API URL
+### Changing API URL / Key
 
-Edit `src/services/api.ts`:
+Set in `.env` (copy from `.env.example`):
 
-```typescript
-const API_BASE_URL = 'https://your-backend-url.com';
 ```
+VITE_API_URL=https://your-backend-url.com
+VITE_API_KEY=must-match-the-backend-API_KEY
+```
+
+Note: `VITE_API_KEY` ends up in the shipped JS bundle (this is a public SPA,
+not a server-to-server client) - it's not a secret from end users, only a
+basic gate against casual/automated abuse. The backend's rate limiting is
+the real protection (see `backend/app/security.py`).
 
 ## 📱 Responsive Design
 
@@ -126,10 +144,11 @@ Output will be in the `dist/` directory.
 npm run preview
 ```
 
-### Lint Code
+### Running Tests
 
 ```bash
-npm run lint
+npm test          # run once
+npm run test:watch # watch mode
 ```
 
 ## 🚀 Deployment
@@ -164,8 +183,8 @@ Then update `api.ts` to use `import.meta.env.VITE_API_URL`.
 
 ### PredictionForm
 
-- Organized into 4 sections (Location, Terrain, Precipitation, River)
-- Real-time validation
+- Organized into sections (Location + Saved Locations, Terrain, Precipitation, River)
+- Browser-level validation matching the backend's input constraints
 - Sample data quick-fill
 - Disabled state during loading
 
@@ -205,11 +224,15 @@ The backend is pre-configured to accept requests from `localhost:5173` and `loca
 
 ## 📦 Dependencies
 
-- **react** ^18.3.1 - UI library
-- **react-dom** ^18.3.1 - React DOM renderer
-- **typescript** ^5.6.2 - Type safety
-- **vite** ^7.2.4 - Build tool
-- **lucide-react** ^0.469.0 - Icon library
+See `package.json` for exact pinned versions:
+- **react** / **react-dom** - UI library
+- **react-router-dom** - routing (Home/Dashboard/Analytics/Safety pages)
+- **typescript** - type safety
+- **vite** - build tool
+- **lucide-react** - icon library
+- **leaflet** / **react-leaflet** - interactive map
+- **recharts** - charts
+- **jspdf** - PDF export (lazy-loaded, see `ResultCard.tsx`)
 
 ## 🎨 Customization
 
@@ -227,13 +250,11 @@ Edit `src/index.css` CSS variables:
 
 ### Modify Risk Thresholds
 
-Update thresholds in `src/components/RiskGauge.tsx`:
-
-```typescript
-if (probability < 0.3) return 'Low';
-if (probability < 0.6) return 'Medium';
-return 'High';
-```
+Risk thresholds live only on the backend (`backend/app/config.py`'s
+`LOW_RISK_THRESHOLD`/`MEDIUM_RISK_THRESHOLD`) and are returned as
+`risk_level` on every prediction. `RiskGauge` colors itself from that value
+rather than keeping its own copy, so there's nothing to change on the
+frontend to adjust thresholds.
 
 ## 📄 License
 

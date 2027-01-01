@@ -1,6 +1,7 @@
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import { getHistoricalWeather } from '../services/api';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import './HistoricalChart.css';
 
 interface HistoricalChartProps {
@@ -24,13 +25,17 @@ export default function HistoricalChart({ lat, lon, onDateSelect }: HistoricalCh
     const [loading, setLoading] = useState(false);
     const [selectedDate, setSelectedDate] = useState<string>('');
 
+    // Debounced so typing coordinates by hand doesn't fire a request per
+    // keystroke (see docs/FRONTEND_AUDIT.md #2) - relevant now that
+    // /weather/history is rate-limited.
+    const debouncedLat = useDebouncedValue(lat, 600);
+    const debouncedLon = useDebouncedValue(lon, 600);
+
     useEffect(() => {
         const fetchData = async () => {
             setLoading(true);
             try {
-                const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-                const response = await axios.get(`${API_URL}/weather/history?lat=${lat}&lon=${lon}`);
-                const { dates, precipitation, temperature } = response.data;
+                const { dates, precipitation, temperature } = await getHistoricalWeather(debouncedLat, debouncedLon);
 
                 const chartData = dates.map((date: string, i: number) => ({
                     rawDate: date,
@@ -47,7 +52,7 @@ export default function HistoricalChart({ lat, lon, onDateSelect }: HistoricalCh
             }
         };
         fetchData();
-    }, [lat, lon]);
+    }, [debouncedLat, debouncedLon]);
 
     const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const iso = e.target.value; // YYYY-MM-DD

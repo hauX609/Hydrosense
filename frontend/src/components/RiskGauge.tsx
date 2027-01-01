@@ -6,7 +6,7 @@ interface RiskGaugeProps {
     riskLevel: 'Low' | 'Medium' | 'High';
 }
 
-export default function RiskGauge({ probability }: RiskGaugeProps) {
+export default function RiskGauge({ probability, riskLevel }: RiskGaugeProps) {
     const [animatedValue, setAnimatedValue] = useState(0);
 
     useEffect(() => {
@@ -19,10 +19,15 @@ export default function RiskGauge({ probability }: RiskGaugeProps) {
     const percentage = Math.round(animatedValue * 100);
     const rotation = (animatedValue * 180) - 90; // -90 to 90 degrees
 
+    // Use the risk_level the backend already computed, rather than a second
+    // copy of its thresholds here that could drift out of sync with it.
     const getGaugeColor = () => {
-        if (probability < 0.3) return 'var(--risk-low)';
-        if (probability < 0.6) return 'var(--risk-medium)';
-        return 'var(--risk-high)';
+        switch (riskLevel) {
+            case 'Low': return 'var(--risk-low)';
+            case 'Medium': return 'var(--risk-medium)';
+            case 'High': return 'var(--risk-high)';
+            default: return 'var(--risk-low)';
+        }
     };
 
     return (

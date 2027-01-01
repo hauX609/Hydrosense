@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { Plus, X, TrendingUp } from 'lucide-react';
-import { predictFlood } from '../services/api';
+import { predictFlood, ApiError } from '../services/api';
+import { getDayOfYear } from '../utils/date';
 import type { ComparisonLocation, PredictionRequest } from '../types';
 import './ComparisonTool.css';
+
+const MAX_LOCATIONS = 3;
 
 export default function ComparisonTool() {
     const [locations, setLocations] = useState<ComparisonLocation[]>([]);
     const [isLoading, setIsLoading] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
 
     const addLocation = () => {
-        if (locations.length >= 3) {
-            alert('Maximum 3 locations can be compared');
+        if (locations.length >= MAX_LOCATIONS) {
+            setNotice(`Maximum ${MAX_LOCATIONS} locations can be compared`);
             return;
         }
 
@@ -19,10 +23,15 @@ export default function ComparisonTool() {
             nickname: `Location ${locations.length + 1}`,
             lat: 23.8103,
             lon: 90.4125,
+            elevation: 10.5,
+            slope: 0.5,
+            landcover: 11,
             precip_1d: 50,
             precip_3d: 120,
             precip_7d: 200,
             precip_14d: 300,
+            dis_last: 1500,
+            dis_trend_3: 100,
         };
 
         setLocations([...locations, newLocation]);
@@ -40,6 +49,8 @@ export default function ComparisonTool() {
 
     const runComparison = async () => {
         setIsLoading(true);
+        setNotice(null);
+        const dayOfYear = getDayOfYear();
 
         const updatedLocations = await Promise.all(
             locations.map(async (loc) => {
@@ -47,23 +58,28 @@ export default function ComparisonTool() {
                     const request: PredictionRequest = {
                         lat: loc.lat,
                         lon: loc.lon,
-                        date: new Date().getDay(),
-                        elevation: 10,
-                        slope: 0.5,
-                        landcover: 11,
+                        date: dayOfYear,
+                        elevation: loc.elevation ?? 10.5,
+                        slope: loc.slope ?? 0.5,
+                        landcover: loc.landcover ?? 11,
                         precip_1d: loc.precip_1d || 50,
                         precip_3d: loc.precip_3d || 120,
                         precip_7d: loc.precip_7d || 200,
                         precip_14d: loc.precip_14d || 300,
-                        dis_last: 1500,
-                        dis_trend_3: 100,
-                        dayofyear: new Date().getDay(),
+                        dis_last: loc.dis_last ?? 1500,
+                        dis_trend_3: loc.dis_trend_3 ?? 100,
+                        dayofyear: dayOfYear,
                     };
 
                     const prediction = await predictFlood(request);
                     return { ...loc, prediction };
                 } catch (error) {
                     console.error(`Failed to predict for ${loc.nickname}:`, error);
+                    setNotice(
+                        error instanceof ApiError
+                            ? `Failed to predict for ${loc.nickname}: ${error.message}`
+                            : `Failed to predict for ${loc.nickname}. Please try again.`
+                    );
                     return loc;
                 }
             })
@@ -84,7 +100,7 @@ export default function ComparisonTool() {
                 <button
                     onClick={addLocation}
                     className="add-location-btn"
-                    disabled={locations.length >= 3}
+                    disabled={locations.length >= MAX_LOCATIONS}
                 >
                     <Plus size={18} />
                     Add Location
@@ -100,6 +116,8 @@ export default function ComparisonTool() {
                     </button>
                 )}
             </div>
+
+            {notice && <p className="comparison-notice">{notice}</p>}
 
             <div className="comparison-grid">
                 {locations.map((loc) => (
@@ -130,6 +148,8 @@ export default function ComparisonTool() {
                                         value={loc.lat}
                                         onChange={(e) => updateLocation(loc.id, 'lat', parseFloat(e.target.value))}
                                         step="0.0001"
+                                        min="-90"
+                                        max="90"
                                     />
                                 </div>
 
@@ -140,7 +160,52 @@ export default function ComparisonTool() {
                                         value={loc.lon}
                                         onChange={(e) => updateLocation(loc.id, 'lon', parseFloat(e.target.value))}
                                         step="0.0001"
+                                        min="-180"
+                                        max="180"
                                     />
+                                </div>
+                            </div>
+
+                            <div className="terrain-inputs">
+                                <h4>Terrain & River</h4>
+                                <div className="input-grid-small">
+                                    <div className="input-group">
+                                        <label>Elevation (m)</label>
+                                        <input
+                                            type="number"
+                                            value={loc.elevation ?? 0}
+                                            onChange={(e) => updateLocation(loc.id, 'elevation', parseFloat(e.target.value))}
+                                            step="0.1"
+                                        />
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Slope (deg)</label>
+                                        <input
+                                            type="number"
+                                            value={loc.slope ?? 0}
+                                            onChange={(e) => updateLocation(loc.id, 'slope', parseFloat(e.target.value))}
+                                            step="0.1"
+                                            min="0"
+                                        />
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Land Cover</label>
+                                        <input
+                                            type="number"
+                                            value={loc.landcover ?? 0}
+                                            onChange={(e) => updateLocation(loc.id, 'landcover', parseFloat(e.target.value))}
+                                        />
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Discharge</label>
+                                        <input
+                                            type="number"
+                                            value={loc.dis_last ?? 0}
+                                            onChange={(e) => updateLocation(loc.id, 'dis_last', parseFloat(e.target.value))}
+                                            step="0.1"
+                                            min="0"
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
@@ -154,6 +219,7 @@ export default function ComparisonTool() {
                                             value={loc.precip_1d || 0}
                                             onChange={(e) => updateLocation(loc.id, 'precip_1d', parseFloat(e.target.value))}
                                             placeholder="0"
+                                            min="0"
                                         />
                                     </div>
                                     <div className="input-group">
@@ -163,6 +229,7 @@ export default function ComparisonTool() {
                                             value={loc.precip_3d || 0}
                                             onChange={(e) => updateLocation(loc.id, 'precip_3d', parseFloat(e.target.value))}
                                             placeholder="0"
+                                            min="0"
                                         />
                                     </div>
                                     <div className="input-group">
@@ -172,6 +239,7 @@ export default function ComparisonTool() {
                                             value={loc.precip_7d || 0}
                                             onChange={(e) => updateLocation(loc.id, 'precip_7d', parseFloat(e.target.value))}
                                             placeholder="0"
+                                            min="0"
                                         />
                                     </div>
                                     <div className="input-group">
@@ -181,6 +249,7 @@ export default function ComparisonTool() {
                                             value={loc.precip_14d || 0}
                                             onChange={(e) => updateLocation(loc.id, 'precip_14d', parseFloat(e.target.value))}
                                             placeholder="0"
+                                            min="0"
                                         />
                                     </div>
                                 </div>

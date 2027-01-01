@@ -64,6 +64,26 @@
     cursor: wait;
 }
 
+.field-error {
+    margin-top: var(--spacing-sm);
+    color: var(--risk-high);
+    font-size: 0.875rem;
+}
+
+.save-location-row {
+    display: flex;
+    gap: var(--spacing-sm);
+    margin-top: var(--spacing-md);
+}
+
+.save-location-row input[type="text"] {
+    flex: 1;
+}
+
+.save-location-row .icon-btn {
+    white-space: nowrap;
+}
+
 /* ... keep existing styles ... */
 .sample-btn {
     display: flex;
