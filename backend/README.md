@@ -244,7 +244,9 @@ backend/
 │   ├── test_predictor.py
 │   └── test_api.py
 ├── models/
-│   ├── catboost_multi.cbm   # Trained model
+│   ├── catboost_multi.cbm            # Trained model (live: 3rd rebuild pass, see docs/ML_MODEL_REBUILD.md)
+│   ├── catboost_multi_v1_original.cbm # Originally-shipped model, kept for reference/rollback
+│   ├── catboost_multi_v2_rebuild1.cbm # First rebuild (pre-hard-negative), kept for reference/rollback
 │   └── model_meta.json      # Model metadata
 ├── requirements.txt         # Dependencies
 ├── pytest.ini               # pytest config (adds backend/ to sys.path)

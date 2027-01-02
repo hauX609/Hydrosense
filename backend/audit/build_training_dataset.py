@@ -80,6 +80,7 @@ DISTRICTS = {
     "Rajshahi": (24.3636, 88.6241),
     "Rangpur": (25.7439, 89.2752),
     "Panchagarh": (26.3411, 88.5542),
+    "CoxsBazar": (21.4272, 92.0058),
 }
 
 # Districts deliberately held out entirely for the test split - mix of a
@@ -145,6 +146,15 @@ EVENTS = [
         "source": "NASA Applied Sciences: Feni/Comilla/Noakhali/Habiganj/Moulvibazar/Khagrachari/Rangamati named",
         "districts": {"Feni": "confirmed", "Comilla": "confirmed", "Noakhali": "confirmed",
                       "Khagrachari": "confirmed", "Rangamati": "confirmed"},
+    },
+    {
+        "name": "2021_CoxsBazar_flashflood", "start": "2021-07-27", "end": "2021-07-30",
+        "source": "Dartmouth Flood Observatory/GDIS event 5106 (found via a separate river-discharge "
+                  "reanalysis dataset the user supplied, cross-checked against ReliefWeb/IOM-WFP's "
+                  "Aug 2021 Cox's Bazar joint flood impact assessment: monsoon rains from 27 July "
+                  "caused flash floods across the Rohingya camps and surrounding Bangladeshi "
+                  "communities, 8 deaths, ~47,000 people affected)",
+        "districts": {"CoxsBazar": "confirmed"},
     },
 ]
 
